@@ -57,17 +57,29 @@ dialog label select,dialog label input{margin-top:6px}
 input[type=range]{width:100%;accent-color:var(--car)}
 .chk{display:flex;gap:10px;align-items:center;color:var(--ink)}
 .chk input{width:22px;height:22px;accent-color:var(--car)}
+#chip{flex:none;font:700 15px/1 "Barlow Condensed",sans-serif;padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--panel);letter-spacing:.04em}
+#chip.race{background:#ffb020;color:#111;border-color:#ffb020}
+#lap{font:700 20px/1.2 "Barlow Condensed",sans-serif;color:#ffb020;min-height:0}
+#lap:empty{display:none}
+#bookList{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.bk{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px}
+.bk b{font:800 18px/1 "Barlow Condensed",sans-serif;padding:0 4px}
+.bk select{min-height:40px;font-size:15px;padding:0 6px}
+.bk button{min-height:40px;padding:0 10px;font-size:16px}
+.empty{color:var(--dim);font-size:14px;margin:6px 0}
 </style>
 </head>
 <body>
 <header>
   <svg viewBox="0 0 144 60" aria-hidden="true"><path id="carBody" d="M8 44c0-7 4-11 12-12l18-3 18-13c5-3 10-4 17-4h22c8 0 14 3 20 9l11 11 9 2c4 1 6 4 6 8v4c0 3-2 4-4 4H12c-3 0-4-2-4-4z" fill="var(--car)"/><path d="M58 18h16l1 12H42zM80 18h19c4 0 8 2 11 6l5 6H81z" fill="#0f1114" opacity=".75"/><circle cx="38" cy="50" r="9" fill="#0f1114" stroke="#9aa" stroke-width="3"/><circle cx="110" cy="50" r="9" fill="#0f1114" stroke="#9aa" stroke-width="3"/></svg>
   <div><h1 id="carName">Clio dCi 90 · 2019</h1><p id="road">Prêt — GPS ou démo</p></div>
+  <span id="chip">ROUTE · SEC</span>
 </header>
 <main>
   <section class="note">
     <div class="big"><svg id="arrow" viewBox="-60 -60 120 120"></svg><div><div id="call">—</div><div id="mod"></div></div></div>
     <div id="dist">Aucune note</div>
+    <div id="lap"></div>
     <div id="next"></div>
   </section>
   <section class="view"><canvas id="cv"></canvas></section>
@@ -81,6 +93,9 @@ input[type=range]{width:100%;accent-color:var(--car)}
   <button class="go" id="bGps">Démarrer GPS</button>
   <button id="bDemo">Démo</button>
   <button id="bWhere">Où suis-je ?</button>
+  <button id="bLvl">Niveau : Débutant</button>
+  <button id="bWet">Route sèche</button>
+  <button id="bBook">Carnet</button>
   <button id="bVoice">Voix : oui</button>
   <button id="bSet">Réglages</button>
   <button id="bStop">Stop</button>
@@ -95,8 +110,17 @@ input[type=range]{width:100%;accent-color:var(--car)}
     <option value="rounded">Claude — ronde</option><option value="buttery">Claude — douce</option><option value="airy">Claude — légère</option><option value="glassy">Claude — claire</option><option value="browser">Voix du téléphone</option>
   </select></label>
   <label>Débit de parole : <span id="rateV">1,15</span><input id="sRate" type="range" min="0.8" max="1.5" step="0.05" value="1.15"></label>
-  <label class="chk"><input id="sAdv" type="checkbox" checked> Annoncer la vitesse conseillée quand j'arrive trop vite</label>
+  <label class="chk"><input id="sAdv" type="checkbox" checked> Niveau Rallye : annoncer la vitesse seulement quand j'arrive trop vite</label>
   <div class="row"><button id="bTest" class="go">Tester la voix</button><button id="bClose">Fermer</button></div>
+</dialog>
+
+<dialog id="dlgBook">
+  <h2>Carnet de notes</h2>
+  <label class="chk"><input id="bkRec" type="checkbox"> Reconnaissance : enregistrer les virages que je passe</label>
+  <label class="chk"><input id="bkUse" type="checkbox" checked> Lire mes notes à la place de celles de la carte</label>
+  <p class="empty">Faites la reconnaissance à vitesse légale, puis corrigez ici les notes qui vous semblent fausses.</p>
+  <div id="bookList"></div>
+  <div class="row"><button id="bkClear">Tout effacer</button><button id="bkClose" class="go">Fermer</button></div>
 </dialog>
 
 <script>
@@ -109,7 +133,8 @@ const dst=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
 
 /* ---------- réglages ---------- */
 const COLORS=[['Rouge Flamme','#c4161c','#fff'],['Orange Valencia','#e8661e','#fff'],['Bleu Iron','#2d5b8c','#fff'],['Blanc Glacier','#eceeef','#111'],['Gris Titanium','#8a9097','#fff'],['Noir Étoilé','#3a3d44','#fff']];
-let S={name:'Clio dCi 90 · 2019',col:0,voice:'rounded',rate:1.15,adv:true,on:true};
+let S={name:'Clio dCi 90 · 2019',col:0,voice:'rounded',rate:1.15,adv:true,on:true,lvl:'deb',wet:false,rec:false,useBook:true,book:[]};
+const LVL={deb:'Débutant',conf:'Confirmé',ral:'Rallye'},LVLS=['deb','conf','ral'];
 try{Object.assign(S,JSON.parse(localStorage.getItem('copilote')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('copilote',JSON.stringify(S))}catch(e){}};
 function applyS(){
@@ -118,7 +143,11 @@ function applyS(){
   $('carName').textContent=S.name||'Ma voiture';$('bVoice').textContent='Voix : '+(S.on?'oui':'non');
   $('sCol').innerHTML=COLORS.map((c,i)=>`<button type="button" data-i="${i}" title="${c[0]}" aria-label="${c[0]}" aria-pressed="${i===S.col}" style="background:${c[1]}"></button>`).join('');
   $('sName').value=S.name;$('sVoice').value=S.voice;$('sRate').value=S.rate;$('rateV').textContent=String(S.rate).replace('.',',');$('sAdv').checked=S.adv;
-  gauge();
+  if(!LVL[S.lvl])S.lvl='deb';if(!Array.isArray(S.book))S.book=[];
+  $('bLvl').textContent='Niveau : '+LVL[S.lvl];$('bWet').textContent=S.wet?'Route mouillée':'Route sèche';
+  $('bBook').textContent='Carnet'+(S.rec?' · REC':'')+(S.book.length?' ('+S.book.length+')':'');
+  $('bkRec').checked=S.rec;$('bkUse').checked=S.useBook;
+  chip();gauge();
 }
 
 /* ---------- voix : voix Claude si disponible, sinon voix du téléphone ---------- */
@@ -134,7 +163,7 @@ function out(t){
 }
 function say(t,urgent){
   if(!S.on)return;
-  if(urgent){queue=[];try{speechSynthesis.cancel()}catch(e){}speaking=false;out(t)}
+  if(urgent){queue=[];try{speechSynthesis.cancel()}catch(e){}try{tts?.stop?.()}catch(e){}speaking=false;out(t)}
   else if(speaking)queue.push(t);else out(t);
 }
 
@@ -146,12 +175,15 @@ const toLL=p=>[origin[0]+p[1]/110540,origin[1]+p[0]/(111320*Math.cos(origin[0]*D
 /* ---------- état ---------- */
 let G=null,fetchAt=null,fetching=false,mode=null,watchId=null,simTimer=null,startT=0,lastPause=0,km=0;
 let lastHdg=0,lastPos=null,speed=0,path=[],curves=[],said=[],lastRoad='',lastWarn=0,overSince=0,wake=null,limNow=0;
+/* circuit : actif seulement sur une piste marquée comme circuit (highway=raceway) dans OpenStreetMap */
+let onCircuit=false,onCnt=0,offCnt=0,lapPt=null,lapT=0,lapArmed=false,laps=[],lastGps=null;
+function chip(){const c=$('chip');c.textContent=onCircuit?'CIRCUIT'+(S.wet?' · MOUILLÉ':''):'ROUTE · '+(S.wet?'MOUILLÉE':'SÈCHE');c.classList.toggle('race',onCircuit)}
 
 /* ---------- graphe routier ---------- */
 function buildGraph(ways,nodes){
   const g={nodes:new Map(nodes),adj:new Map(),info:new Map(),edges:[]};
   for(const w of ways){
-    const inf={name:w.name||'',max:w.max||0};
+    const inf={name:w.name||'',max:w.max||0,race:!!w.race};
     for(let i=1;i<w.nd.length;i++){
       const a=w.nd[i-1],b=w.nd[i];if(!g.nodes.has(a)||!g.nodes.has(b))continue;
       for(const[u,v]of[[a,b],[b,a]]){if(!g.adj.has(u))g.adj.set(u,new Set());g.adj.get(u).add(v);g.info.set(u+'-'+v,inf)}
@@ -162,13 +194,13 @@ function buildGraph(ways,nodes){
 }
 async function loadOSM(lat,lon){
   if(fetching)return;fetching=true;msg('Chargement des routes autour de vous…');
-  const q=`[out:json][timeout:25];way(around:1600,${lat},${lon})[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];(._;>;);out body;`;
+  const q=`[out:json][timeout:25];way(around:1600,${lat},${lon})[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|raceway|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];(._;>;);out body;`;
   try{
     const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
     const j=await r.json();const nodes=[],ways=[];
     for(const e of j.elements){
       if(e.type==='node')nodes.push([e.id,toXY(e.lat,e.lon)]);
-      else if(e.type==='way'){const t=e.tags||{};ways.push({nd:e.nodes,name:t.ref&&t.name?t.ref+' — '+t.name:(t.name||t.ref||''),max:parseInt(t.maxspeed)||0})}
+      else if(e.type==='way'){const t=e.tags||{};ways.push({nd:e.nodes,name:t.ref&&t.name?t.ref+' — '+t.name:(t.name||t.ref||''),max:parseInt(t.maxspeed)||0,race:t.highway==='raceway'})}
     }
     G=buildGraph(ways,nodes);fetchAt=[lat,lon];msg(`${ways.length} routes chargées autour de vous.`);
   }catch(e){msg("Impossible de joindre OpenStreetMap : vérifiez la connexion internet.",1)}
@@ -208,8 +240,54 @@ function resample(pts,step){
   }
   return out;
 }
-/* vitesse de passage conseillée : accélération latérale ~3 m/s², confortable pour une citadine */
-const advKmh=R=>Math.max(20,Math.round(Math.sqrt(3*R)*3.6/5)*5);
+/* vitesse de passage conseillée.
+   Route : accélération latérale ~3 m/s² sur sec, 2 sur mouillé — confortable, avec de la marge, et plafonnée par la limitation.
+   Circuit (piste fermée reconnue sur la carte) : 7 m/s² sur sec, 4,5 sur mouillé — plus près de ce que la voiture encaisse, sans être pile à la limite. */
+const latA=()=>onCircuit?(S.wet?4.5:7):(S.wet?2:3);
+const advKmh=R=>Math.max(20,Math.round(Math.sqrt(latA()*R)*3.6/5)*5);
+const GRADE_R={'épingle':15,'1':20,'2':35,'3':57,'4':87,'5':130,'6':200};
+const GW={'épingle':'en épingle','1':'très serré','2':'serré','3':'moyen','4':'facile','5':'léger','6':'très léger'};
+const capOf=c=>onCircuit?c.v:Math.min(c.v,limNow||999);
+function phrase(c,spd,cap){
+  const near=c.start>=60;
+  if(S.lvl==='deb'){
+    const m=c.mod==='serre'?', qui se referme':c.mod==='ouvre'?", qui s'ouvre":'';
+    return `${near?'Dans '+roundD(c.start)+' mètres, ':'Maintenant, '}virage ${GW[c.grade]} à ${c.dir}${m}. ${spd*3.6>cap+5?'Ralentis à '+cap:cap+' maximum'}.`;
+  }
+  const t=(near?roundD(c.start)+', ':'')+callTxt(c)+(c.mod?' '+c.mod:'');
+  if(S.lvl==='conf')return t+', '+cap;
+  return t;
+}
+function chain(n,cap){
+  const c2=capOf(n);
+  if(S.lvl==='deb')return ` Puis tout de suite, virage ${GW[n.grade]} à ${n.dir}${c2<cap?', '+c2+' maximum':''}.`;
+  if(S.lvl==='conf'&&c2<cap)return ', puis '+callTxt(n)+(n.mod?' '+n.mod:'')+', '+c2;
+  return ', puis '+callTxt(n)+(n.mod?' '+n.mod:'');
+}
+/* carnet de notes : corrections posées sur les virages de la carte, retrouvées par leur position */
+function bookFind(c){
+  if(!origin||!S.book.length)return null;
+  let best=null,bd=40;
+  for(const n of S.book){if(n.dir!==c.dir)continue;const d=dst(toXY(n.lat,n.lon),c.pt);if(d<bd){bd=d;best=n}}
+  return best;
+}
+function record(c){
+  if(!S.rec||mode!=='gps'||bookFind(c))return;
+  const[lat,lon]=toLL(c.pt);S.book.push({lat,lon,dir:c.dir,grade:c.grade,mod:c.mod,road:lastRoad||'',t:Date.now()});save();applyS();
+}
+const fmtT=ms=>{const s=ms/1000,m=Math.floor(s/60);return m+':'+(s%60).toFixed(1).padStart(4,'0')};
+const sayT=ms=>{const s=Math.round(ms/100)/10,m=Math.floor(s/60),r=(s-m*60).toFixed(1).replace('.',' virgule ').replace(' virgule 0','');return(m?m+' minute'+(m>1?'s ':' '):'')+r+' secondes'};
+function enterCircuit(p){onCircuit=true;lapPt=p;lapT=Date.now();lapArmed=false;laps=[];chip();say('Circuit reconnu. Mode circuit activé. Le chrono démarre.',true)}
+function exitCircuit(){onCircuit=false;lapPt=null;$('lap').textContent='';chip();say('Sortie du circuit. Retour au mode route.',true)}
+function lapCheck(p){
+  const d=dst(p,lapPt),now=Date.now();
+  if(d>150)lapArmed=true;
+  if(lapArmed&&d<25&&now-lapT>20000){
+    const t=now-lapT,best=laps.length?Math.min(...laps):Infinity;laps.push(t);lapT=now;lapArmed=false;
+    say(`Tour ${laps.length} : ${sayT(t)}.${t<best?' Meilleur tour.':''}`);
+  }
+  $('lap').textContent=`Tour ${laps.length+1} · ${fmtT(now-lapT)}`+(laps.length?` · meilleur ${fmtT(Math.min(...laps))}`:'');
+}
 function findCurves(p){
   const S10=10,n=p.length;if(n<4)return[];
   const tr=[];for(let i=1;i<n-1;i++)tr.push(norm(brg(p[i],p[i+1])-brg(p[i-1],p[i])));
@@ -244,21 +322,28 @@ function fix(p,spd,hdg){
   if(Date.now()-lastPause>2*3600e3){lastPause=Date.now();say('Deux heures de route. On s\'arrête faire une pause ?')}
   if(!G){gauge();draw();return}
   const m=match(p,lastHdg);
-  if(!m){path=[];curves=[];limNow=0;showNote();gauge();draw();return}
+  if(!m){if(onCircuit&&++offCnt>=3)exitCircuit();path=[];curves=[];limNow=0;showNote();gauge();draw();return}
   const inf=G.info.get(m.from+'-'+m.to)||{};
+  if(inf.race){offCnt=0;if(!onCircuit&&++onCnt>=2)enterCircuit(p)}else{onCnt=0;if(onCircuit&&++offCnt>=3)exitCircuit()}
+  if(onCircuit)lapCheck(p);
   if(inf.name&&inf.name!==lastRoad){lastRoad=inf.name;$('road').textContent=inf.name;say('On est sur '+inf.name.replace(' — ',', '))}
-  limNow=inf.max||0;$('lim').textContent=limNow||'–';$('lim').classList.toggle('off',!limNow);
+  limNow=onCircuit?0:(inf.max||0);$('lim').textContent=limNow||'–';$('lim').classList.toggle('off',!limNow);
   const over=limNow&&spd*3.6>limNow+5;
   if(over){if(!overSince)overSince=Date.now();if(Date.now()-overSince>3000&&Date.now()-lastWarn>30000){lastWarn=Date.now();say('Attention, limité à '+limNow,true)}}else overSince=0;
   path=resample(ahead(m),10);curves=findCurves(path);
-  const lead=Math.max(80,Math.min(320,spd*7));
+  if(S.useBook)for(const c of curves){const n=bookFind(c);if(n){c.grade=n.grade;c.mod=n.mod;c.v=advKmh(GRADE_R[n.grade]||c.R);c.mine=true}}
+  /* les débutants sont prévenus plus tôt */
+  const LEAD={deb:[120,9],conf:[100,8],ral:[80,7]}[S.lvl]||[80,7];
+  const lead=Math.max(LEAD[0],Math.min(360,spd*LEAD[1]));
+  const skip=c=>S.lvl==='deb'&&c.grade==='6';
   for(let i=0;i<curves.length;i++){
-    const c=curves[i];if(c.start>lead)break;if(c.end<5||done(c))continue;mark(c);
-    let t=(c.start>=60?roundD(c.start)+', ':'')+callTxt(c)+(c.mod?' '+c.mod:'');
+    const c=curves[i];if(c.start>lead)break;if(c.end<5||done(c))continue;mark(c);record(c);
+    if(skip(c))continue;
+    const cap=capOf(c);
+    let t=phrase(c,spd,cap);
     const n=curves[i+1];
-    if(n&&n.start-c.end<45&&!done(n)){mark(n);t+=', puis '+callTxt(n)+(n.mod?' '+n.mod:'')}
-    const cap=Math.min(c.v,limNow||999);
-    if(S.adv&&spd*3.6>cap+10)t+=', ralentis, '+cap;
+    if(n&&n.start-c.end<45&&!done(n)){mark(n);record(n);if(!skip(n))t+=chain(n,cap)}
+    if(S.lvl==='ral'&&S.adv&&spd*3.6>cap+10)t+=', ralentis, '+cap;
     say(t,true);
   }
   said=said.filter(x=>Date.now()-x.t<120000);
@@ -269,7 +354,7 @@ function showNote(){
   const c=curves.find(c=>c.end>5);
   if(!c){$('call').textContent=path.length?'Tout droit':'—';$('mod').textContent='';$('dist').textContent=path.length?'Rien de serré sur 900 m':(mode?'Pas de route reconnue':'Aucune note');arrow(0);$('next').innerHTML='';return}
   $('call').textContent=callTxt(c);$('mod').textContent=c.mod;
-  const cap=Math.min(c.v,limNow||999);
+  const cap=capOf(c);
   $('dist').innerHTML=(c.start>5?`dans <b>${Math.round(c.start)} m</b>`:'<b>en cours</b>')+` · conseillé <b>${cap} km/h</b>`;
   arrow(Math.max(-170,Math.min(170,c.ang)));
   $('next').innerHTML=curves.filter(x=>x!==c&&x.end>5).slice(0,4).map(x=>`<span>${Math.round(x.start)} m · ${x.dir==='gauche'?'G':'D'} ${x.grade}${x.mod?' '+x.mod:''}</span>`).join('');
@@ -292,7 +377,7 @@ function gauge(){
     (kmh>0?`<path d="${arc(kmh/max,r)}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" style="filter:drop-shadow(0 0 6px ${over?'#ff4433':'transparent'})"/>`:'')+ticks+limMark+
     `<text x="${cx}" y="${cy+14}" text-anchor="middle" fill="${over?'#ff6a5c':'#f2f1ec'}" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="56">${kmh}</text>`+
     `<text x="${cx}" y="${cy+36}" text-anchor="middle" fill="#8f98a3" font-size="13">km/h</text>`+
-    `<text x="${cx}" y="${cy+66}" text-anchor="middle" fill="#8f98a3" font-size="12">${mode==='gps'?'GPS':mode==='demo'?'DÉMO':'ARRÊT'}</text>`;
+    `<text x="${cx}" y="${cy+66}" text-anchor="middle" fill="#8f98a3" font-size="12">${onCircuit?'CIRCUIT':mode==='gps'?'GPS':mode==='demo'?'DÉMO':'ARRÊT'}</text>`;
 }
 
 /* ---------- vue de la route devant ---------- */
@@ -326,12 +411,13 @@ new ResizeObserver(draw).observe(cv);
 function msg(t,warn){$('msg').textContent=t;$('msg').classList.toggle('warn',!!warn)}
 async function begin(m){
   stop(true);mode=m;startT=lastPause=Date.now();said=[];lastRoad='';km=0;
+  onCircuit=false;onCnt=offCnt=0;laps=[];lapPt=null;lastGps=null;lastPos=null;$('lap').textContent='';chip();
   say(m==='gps'?'Copilote prêt. On y va.':'Démo. Copilote prêt.',true);
   try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
 }
 function stop(silent){
   if(watchId!=null)navigator.geolocation.clearWatch(watchId);watchId=null;
-  clearInterval(simTimer);simTimer=null;mode=null;speed=0;try{wake?.release()}catch(e){}
+  clearInterval(simTimer);simTimer=null;mode=null;speed=0;onCircuit=false;$('lap').textContent='';chip();try{wake?.release()}catch(e){}
   if(!silent){queue=[];try{speechSynthesis.cancel();tts?.stop?.()}catch(e){}msg('Arrêté.')}
   gauge();
 }
@@ -343,7 +429,11 @@ $('bGps').onclick=async()=>{
     const{latitude:la,longitude:lo,speed:s,heading:h}=pos.coords;
     if(!origin)origin=[la,lo];
     if(!G&&!fetching)loadOSM(la,lo);
-    fix(toXY(la,lo),s||0,(h!=null&&!isNaN(h))?h:null);
+    /* si le téléphone ne donne pas la vitesse, on la calcule entre deux positions */
+    const p=toXY(la,lo),now=pos.timestamp||Date.now();let v=(s!=null&&!isNaN(s))?s:null;
+    if(v==null&&lastGps){const dt=(now-lastGps.t)/1000;if(dt>.4&&dt<10){const raw=dst(lastGps.p,p)/dt;v=raw<70?speed*.4+raw*.6:speed}}
+    lastGps={p,t:now};
+    fix(p,v??speed,(h!=null&&!isNaN(h))?h:null);
   },e=>{
     msg(e.code===1?(inClaude()?"Dans l'appli Claude, le GPS est bloqué pour les pages. Ouvrez ce copilote depuis son adresse web dans Chrome : la démo, elle, marche ici.":"Position refusée : autorisez la localisation pour ce site dans Chrome (icône à gauche de l'adresse), et activez la localisation du téléphone."):'GPS indisponible ('+e.message+').',1);
     stop(true);
@@ -387,7 +477,23 @@ $('sName').oninput=e=>{S.name=e.target.value;save();$('carName').textContent=S.n
 $('sVoice').onchange=e=>{S.voice=e.target.value;if(S.voice!=='browser'&&!tts){S.voice='browser';msg('La voix Claude n\'est disponible que dans l\'appli Claude : voix du téléphone utilisée.',1)}save();applyS()};
 $('sRate').oninput=e=>{S.rate=+e.target.value;$('rateV').textContent=String(S.rate).replace('.',',');save()};
 $('sAdv').onchange=e=>{S.adv=e.target.checked;save()};
-$('bTest').onclick=()=>{const on=S.on;S.on=true;say('150, gauche 3 serre, puis droite 4. Ralentis, 50.',true);S.on=on};
+$('bTest').onclick=()=>{const on=S.on;S.on=true;say({deb:'Dans 150 mètres, virage serré à gauche, qui se referme. Ralentis à 50. Puis tout de suite, virage facile à droite.',conf:'150, gauche 3 serre, 50, puis droite 4.',ral:'150, gauche 3 serre, puis droite 4. Ralentis, 50.'}[S.lvl],true);S.on=on};
+$('bLvl').onclick=()=>{S.lvl=LVLS[(LVLS.indexOf(S.lvl)+1)%3];save();applyS();say('Niveau '+LVL[S.lvl],true)};
+$('bWet').onclick=()=>{S.wet=!S.wet;save();applyS();said=[];say(S.wet?'Route mouillée : vitesses conseillées réduites.':'Route sèche.',true)};
+function renderBook(){
+  const L=$('bookList');
+  if(!S.book.length){L.innerHTML='<p class="empty">Aucune note pour l\'instant. Cochez « Reconnaissance » et roulez : chaque virage passé est ajouté ici.</p>';return}
+  const gOpt=g=>['épingle','1','2','3','4','5','6'].map(x=>`<option value="${x}"${x===g?' selected':''}>${x==='épingle'?'Épingle':x}</option>`).join('');
+  const mOpt=m=>[['','—'],['serre','serre'],['ouvre','ouvre']].map(([v,l])=>`<option value="${v}"${v===m?' selected':''}>${l}</option>`).join('');
+  L.innerHTML=S.book.map((n,i)=>`<div class="bk" data-i="${i}" title="${(n.road||'').replace(/"/g,'')}"><b>${i+1}. ${n.dir==='gauche'?'G':'D'}</b><select data-k="grade" aria-label="Note du virage ${i+1}">${gOpt(n.grade)}</select><select data-k="mod" aria-label="Précision du virage ${i+1}">${mOpt(n.mod)}</select><button type="button" data-del aria-label="Supprimer le virage ${i+1}">✕</button></div>`).join('');
+}
+$('bookList').onchange=e=>{const r=e.target.closest('.bk');if(!r)return;S.book[+r.dataset.i][e.target.dataset.k]=e.target.value;save();said=[]};
+$('bookList').onclick=e=>{const b=e.target.closest('[data-del]');if(!b)return;S.book.splice(+b.closest('.bk').dataset.i,1);save();applyS();renderBook()};
+$('bBook').onclick=()=>{renderBook();try{$('dlgBook').showModal()}catch(e){$('dlgBook').setAttribute('open','')}};
+$('bkClose').onclick=()=>{try{$('dlgBook').close()}catch(e){$('dlgBook').removeAttribute('open')}};
+$('bkRec').onchange=e=>{S.rec=e.target.checked;save();applyS();if(S.rec&&mode!=='gps')msg('La reconnaissance enregistre en mode GPS : appuyez sur « Démarrer GPS ».')};
+$('bkUse').onchange=e=>{S.useBook=e.target.checked;save();said=[]};
+$('bkClear').onclick=()=>{if(S.book.length&&confirm('Effacer les '+S.book.length+' notes du carnet ? Impossible de revenir en arrière.')){S.book=[];save();applyS();renderBook()}};
 applyS();arrow(0);draw();
 }
 </script>
